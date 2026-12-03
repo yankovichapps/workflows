@@ -94,6 +94,42 @@ describe('no-public-access', () => {
     );
   });
 
+  it('allows a listed resource only its public role', () => {
+    assert.equal(
+      violations(noPublicAccess, {
+        type: 'gcp:cloudrunv2/serviceIamMember:ServiceIamMember',
+        props: { name: 'acme-web', role: 'roles/run.admin', member: 'allUsers' },
+        config,
+      }).length,
+      1,
+    );
+    assert.equal(
+      violations(noPublicAccess, {
+        type: 'gcp:storage/bucketIAMMember:BucketIAMMember',
+        props: { bucket: 'acme-assets', role: 'roles/storage.objectAdmin', member: 'allUsers' },
+        config,
+      }).length,
+      1,
+    );
+  });
+
+  it('checks the invoker annotation of a v1 Cloud Run service', () => {
+    const type = 'gcp:cloudrun/service:Service';
+    const metadata = { annotations: { 'run.googleapis.com/invoker-iam-disabled': 'true' } };
+    assert.deepEqual(
+      violations(noPublicAccess, { type, props: { name: 'acme-web', metadata }, config }),
+      [],
+    );
+    assert.equal(
+      violations(noPublicAccess, { type, props: { name: 'acme-api', metadata }, config }).length,
+      1,
+    );
+    assert.deepEqual(
+      violations(noPublicAccess, { type, props: { name: 'acme-api', metadata: {} }, config }),
+      [],
+    );
+  });
+
   it('never allows a public grant on anything else', () => {
     const policyData = JSON.stringify({
       bindings: [{ role: 'roles/viewer', members: ['user:a@b.c', 'allUsers'] }],

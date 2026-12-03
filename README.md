@@ -162,7 +162,7 @@ it re-applies the Expo config with `expo prebuild --no-install` (no `--clean`, s
 
 | Policy | Fails when |
 | --- | --- |
-| `no-public-access` | A grant names `allUsers` or `allAuthenticatedUsers`, or a Cloud Run service sets `invokerIamDisabled`, except on a Cloud Run service or bucket listed in `publicResources` |
+| `no-public-access` | A grant names `allUsers` or `allAuthenticatedUsers`, or a Cloud Run service disables its invoker check (`invokerIamDisabled`, or the v1 annotation), except `run.invoker` on a Cloud Run service or `storage.objectViewer` on a bucket listed in `publicResources` |
 | `no-project-roles-for-product-service-accounts` | An `sa-*` account gets a role on a project, except a role that exists only there (`container.clusterViewer`, `cloudsql.client`, `cloudsql.instanceUser`) |
 | `stateful-is-protected` | A Cloud SQL instance, Firestore database or bucket in a `*-data` project lacks `protect: true` or the provider's deletion protection |
 | `no-secret-values-in-code` | A `SecretVersion` resource exists |
