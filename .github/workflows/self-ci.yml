@@ -21,6 +21,9 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Install the policy pack
+        run: npm ci --prefix policy-pack --ignore-scripts --no-audit --no-fund
+
       - name: Unit tests
         run: node --test
 

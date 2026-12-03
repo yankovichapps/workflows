@@ -1,0 +1,2 @@
+runtime: nodejs
+description: yankovichapps infra rules that every Pulumi preview checks

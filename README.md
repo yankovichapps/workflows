@@ -155,6 +155,50 @@ the CI job from [`templates/expo/ci-prebuild-check.yml`](templates/expo/ci-prebu
 it re-applies the Expo config with `expo prebuild --no-install` (no `--clean`, so no
 `pod install` and no macOS runner) and fails when the committed native folders change.
 
+## Pulumi policy pack
+
+[`policy-pack/`](policy-pack) holds the infra rules that code can check. Every preview and every
+`up` of every infra repo runs it, org-infra included. A violation fails the run.
+
+| Policy | Fails when |
+| --- | --- |
+| `no-public-access` | A grant names `allUsers` or `allAuthenticatedUsers`, or a Cloud Run service disables its invoker check (`invokerIamDisabled`, or the v1 annotation), except `run.invoker` on a Cloud Run service or `storage.objectViewer` on a bucket listed in `publicResources` |
+| `no-project-roles-for-product-service-accounts` | An `sa-*` account gets a role on a project, except a role that exists only there (`container.clusterViewer`, `cloudsql.client`, `cloudsql.instanceUser`) |
+| `stateful-is-protected` | A Cloud SQL instance, Firestore database or bucket in a `*-data` project lacks `protect: true` or the provider's deletion protection |
+| `no-secret-values-in-code` | A `SecretVersion` resource exists |
+| `no-broad-wif-bindings` | A WIF principal set is the whole pool, or an attribute other than `repository_ref`, `repository_ref_type`, `repository_event` or `repository_environment` |
+| `labels` | A Google Cloud provider lacks `defaultLabels` `product` and `stack` |
+
+In an infra repo's workflow, before each Pulumi step:
+
+```yaml
+- id: policy
+  uses: yankovichapps/workflows/policy-pack@<sha> # vX.Y.Z
+  with:
+    stack-config: pipeline/Pulumi.prod.yaml
+
+- uses: pulumi/actions@<sha> # vX.Y.Z
+  with:
+    command: preview
+    policyPacks: ${{ steps.policy.outputs.path }}
+    policyPackConfigs: ${{ steps.policy.outputs.config }}
+    # stack-name, work-dir, cloud-url as before
+```
+
+The stack config declares what may be public and sets the labels of the default provider:
+
+```yaml
+config:
+  gcp:defaultLabels:
+    product: acme
+    stack: pipeline
+  acme-pipeline:publicResources:
+    - acme-web
+```
+
+A policy is never switched off in one repository. A deliberate exception is a change to the
+pack, in a PR that gives the reason.
+
 ## Versioning
 
 Releases of this repository are tags `vX.Y.Z` (GitHub Releases), created by an admin after
@@ -165,6 +209,7 @@ update them; a pin to a commit on `main` without a tag never gets updates.
 ## Development
 
 ```bash
+npm ci --prefix policy-pack                                            # the policy pack's dependencies
 node --test                                                            # unit tests
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12   # lint workflows
 ```

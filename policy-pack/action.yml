@@ -1,0 +1,30 @@
+name: yankovichapps policy pack
+description: Installs the yankovichapps Pulumi policy pack and writes its config from a stack's config file
+
+inputs:
+  stack-config:
+    description: The stack config file, e.g. pipeline/Pulumi.prod.yaml
+    required: true
+
+outputs:
+  path:
+    description: The policy pack's folder, for the policyPacks input of pulumi/actions
+    value: ${{ steps.pack.outputs.path }}
+  config:
+    description: The policy config file, for the policyPackConfigs input of pulumi/actions
+    value: ${{ steps.pack.outputs.config }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the policy pack
+      id: pack
+      shell: bash
+      env:
+        STACK_CONFIG: ${{ inputs.stack-config }}
+      run: |
+        npm ci --prefix "${GITHUB_ACTION_PATH}" --omit=dev --ignore-scripts --no-audit --no-fund
+        config="${RUNNER_TEMP}/policy-pack-config-${GITHUB_JOB}-${RANDOM}.json"
+        node "${GITHUB_ACTION_PATH}/stack-config.mjs" "${STACK_CONFIG}" "${config}"
+        echo "path=${GITHUB_ACTION_PATH}" >> "${GITHUB_OUTPUT}"
+        echo "config=${config}" >> "${GITHUB_OUTPUT}"
