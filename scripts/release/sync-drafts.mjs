@@ -16,6 +16,8 @@ import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { parseVersion } from './versioning.mjs';
+
 const API = process.env.GITHUB_API_URL ?? 'https://api.github.com';
 
 const request = async (method, path, body) => {
@@ -56,7 +58,10 @@ const listReleases = async (repository) => {
 /** What to do for one app, given all releases of the repository. */
 export const planDraft = (result, releases) => {
   const drafts = releases.filter(
-    (release) => release.draft && release.tag_name.startsWith(result.tagPrefix),
+    (release) =>
+      release.draft &&
+      release.tag_name.startsWith(result.tagPrefix) &&
+      parseVersion(release.tag_name.slice(result.tagPrefix.length)) !== null,
   );
 
   if (!result.version) {

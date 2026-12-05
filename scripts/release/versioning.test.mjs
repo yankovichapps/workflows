@@ -184,6 +184,8 @@ describe('planDraft', () => {
     const plan = planDraft({ app: 'owner/repo', tagPrefix: 'v', version: '3.2.0', tag: 'v3.2.0' }, [
       release(1, 'v3.1.1', true),
       release(2, 'v3.1.0', false),
+      release(3, 'vNext', true),
+      release(4, 'v3.2.0-rc.1', true),
     ]);
 
     assert.equal(plan.update.id, 1);
