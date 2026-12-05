@@ -3,7 +3,7 @@
  * Creates, updates or deletes the draft GitHub Release of each app from the
  * output of next-version.mjs:
  *
- * - a version is due: one draft named and tagged `<app>@<version>`, targeting
+ * - a version is due: one draft named and tagged `<tag prefix><version>`, targeting
  *   `--target`, with the generated notes (an existing draft is updated);
  * - nothing is due: existing drafts of the app are deleted.
  *
@@ -56,7 +56,7 @@ const listReleases = async (repository) => {
 /** What to do for one app, given all releases of the repository. */
 export const planDraft = (result, releases) => {
   const drafts = releases.filter(
-    (release) => release.draft && release.tag_name.startsWith(`${result.app}@`),
+    (release) => release.draft && release.tag_name.startsWith(result.tagPrefix),
   );
 
   if (!result.version) {

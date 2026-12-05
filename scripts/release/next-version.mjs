@@ -7,7 +7,10 @@
  * any project the app depends on (Nx project graph). The result is printed as
  * JSON, one entry per app:
  *
- *   { app, lastTag, lastVersion, bump, version, tag, notes }
+ *   { app, tagPrefix, lastTag, lastVersion, bump, version, tag, notes }
+ *
+ * With --tag-prefix the repository has one version for all its commits, tagged
+ * `<prefix><semver>` (e.g. `v1.2.0`), and no Nx is needed.
  *
  * `bump`, `version`, `tag` and `notes` are null when no commit since the last
  * tag requires a release.
@@ -15,6 +18,7 @@
  * Usage:
  *   node next-version.mjs --apps '["keep-an-eye"]' --graph graph.json \
  *     --head <sha> --repository owner/repo
+ *   node next-version.mjs --tag-prefix v --head <sha> --repository owner/repo
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -53,9 +57,8 @@ export const compareVersions = (left, right) => {
   return 0;
 };
 
-/** The highest `<app>@x.y.z` tag, ignoring tags that are not plain versions. */
-export const pickLatestTag = (app, tags) => {
-  const prefix = `${app}@`;
+/** The highest `<prefix>x.y.z` tag, ignoring tags that are not plain versions. */
+export const pickLatestTag = (prefix, tags) => {
   let latest = null;
 
   for (const tag of tags) {
@@ -220,23 +223,23 @@ const readCommits = (fromTag, head, roots) => {
     });
 };
 
-export const nextVersion = ({ app, projectGraph, head, repository, tags }) => {
-  const latest = pickLatestTag(app, tags);
+export const nextVersion = ({ app, tagPrefix, roots, head, repository, tags }) => {
+  const latest = pickLatestTag(tagPrefix, tags);
 
   if (!latest) {
     throw new Error(
-      `No release tag "${app}@x.y.z" found. Tag the commit of the app's current ` +
-        `release once, e.g. "git tag ${app}@1.0.0 <sha> && git push origin ${app}@1.0.0".`,
+      `No release tag "${tagPrefix}x.y.z" found. Tag the commit of the current release ` +
+        `once, e.g. "git tag ${tagPrefix}1.0.0 <sha> && git push origin ${tagPrefix}1.0.0".`,
     );
   }
 
-  const roots = dependencyRoots(projectGraph, app);
   const commits = readCommits(latest.tag, head, roots)
     .map(parseCommit)
     .filter(Boolean);
   const bump = requiredBump(commits);
   const result = {
     app,
+    tagPrefix,
     lastTag: latest.tag,
     lastVersion: latest.version.join('.'),
     bump,
@@ -254,9 +257,22 @@ export const nextVersion = ({ app, projectGraph, head, repository, tags }) => {
   return {
     ...result,
     version,
-    tag: `${app}@${version}`,
+    tag: `${tagPrefix}${version}`,
     notes: renderNotes({ commits, repository, fromTag: latest.tag, toSha: head }),
   };
+};
+
+const appVersions = ({ apps, graph, common }) => {
+  const projectGraph = JSON.parse(readFileSync(graph, 'utf8'));
+
+  return JSON.parse(apps).map((app) =>
+    nextVersion({
+      ...common,
+      app,
+      tagPrefix: `${app}@`,
+      roots: dependencyRoots(projectGraph, app),
+    }),
+  );
 };
 
 const main = () => {
@@ -266,27 +282,23 @@ const main = () => {
       graph: { type: 'string' },
       head: { type: 'string' },
       repository: { type: 'string' },
+      'tag-prefix': { type: 'string' },
     },
   });
+  const tagPrefix = values['tag-prefix'];
+  const required = tagPrefix ? ['head', 'repository'] : ['apps', 'graph', 'head', 'repository'];
 
-  for (const option of ['apps', 'graph', 'head', 'repository']) {
+  for (const option of required) {
     if (!values[option]) {
       throw new Error(`Missing --${option}`);
     }
   }
 
-  const apps = JSON.parse(values.apps);
-  const projectGraph = JSON.parse(readFileSync(values.graph, 'utf8'));
   const tags = git(['tag', '--list']).split('\n').filter(Boolean);
-  const results = apps.map((app) =>
-    nextVersion({
-      app,
-      projectGraph,
-      head: values.head,
-      repository: values.repository,
-      tags,
-    }),
-  );
+  const common = { head: values.head, repository: values.repository, tags };
+  const results = tagPrefix
+    ? [nextVersion({ ...common, app: values.repository, tagPrefix, roots: ['.'] })]
+    : appVersions({ apps: values.apps, graph: values.graph, common });
 
   process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);
 };

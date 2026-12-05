@@ -12,7 +12,7 @@ repository. It contains no secrets and no project-specific values.
 
 | Workflow                                                          | Status  | What it does                                                                  |
 | ----------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------- |
-| [`release-draft.yml`](.github/workflows/release-draft.yml)        | ready   | One draft release per app, `<app>@<next version>`, from conventional commits, written by the release bot |
+| [`release-draft.yml`](.github/workflows/release-draft.yml)        | ready   | One draft release per app, `<app>@<next version>`, or one per repository with `tag-prefix`, from conventional commits, written by the release bot |
 | [`release-android.yml`](.github/workflows/release-android.yml)    | ready   | Pre-release → build for Play internal; release → promote the tested internal release to production, or build for production; store texts from the tag either way |
 | [`ios-submit.yml`](.github/workflows/ios-submit.yml)              | ready   | Release (after the Xcode Cloud upload, or on unticking pre-release) → submit the build for review with the store texts of the tag; pre-release → only the store texts, into the App Store version |
 | [`store-screenshots.yml`](.github/workflows/store-screenshots.yml) | ready   | Manual: screenshots to the App Store (into a version) and Google Play           |
@@ -145,6 +145,8 @@ notes, which belong to a build).
 - `feat` → minor, `fix` / `perf` → patch, `!` or a `BREAKING CHANGE:` footer → major. Other types
   appear in the notes under "Other changes" but do not cause a release.
 - Without a release-worthy commit there is no draft, and a stale draft of the app is deleted.
+- With `tag-prefix: v`, the repository has one version: every commit since the last `vX.Y.Z` tag
+  counts, and Nx is not used.
 
 ### Expo apps
 
@@ -201,10 +203,14 @@ pack, in a PR that gives the reason.
 
 ## Versioning
 
-Releases of this repository are tags `vX.Y.Z` (GitHub Releases), created by an admin after
-merging: patch for fixes, minor for new inputs or workflows, major for changes callers have to
-adapt to. Callers pin the release's commit SHA with the tag as a comment, so Dependabot can
-update them; a pin to a commit on `main` without a tag never gets updates.
+Releases of this repository are tags `vX.Y.Z` (GitHub Releases). After CI passes on `main`,
+[`release.yml`](.github/workflows/release.yml) drafts the next version with `release-draft`
+(`tag-prefix: v`): `fix:` for fixes, `feat:` for new inputs or workflows, `!` for changes callers
+have to adapt to. An admin publishes the draft. This repository has no infra repo, so an admin
+sets its release bot variables by hand, with the values the infra repos use.
+
+Callers pin the release's commit SHA with the tag as a comment, so Dependabot can update them; a
+pin to a commit on `main` without a tag never gets updates.
 
 ## Development
 
