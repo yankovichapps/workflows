@@ -1,0 +1,80 @@
+name: Release draft (repository)
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: 'Commit to draft from. Default: the commit CI ran on (workflow_run), else github.sha'
+        type: string
+        required: false
+        default: ''
+      node-version:
+        description: 'Node.js version used to run the release scripts'
+        type: string
+        required: false
+        default: '24'
+
+jobs:
+  draft:
+    name: Draft release
+    # Defense in depth: when called from workflow_run, only for CI runs started by
+    # a push (a merge), never by a pull request, whose head branch could be a
+    # fork's "main".
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # drafts are written with the release bot's token
+      id-token: write # WIF: impersonate the release-bot service account
+    concurrency:
+      group: release-draft-${{ github.repository }}
+      cancel-in-progress: true
+    steps:
+      - name: Resolve commit
+        id: commit
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT_SHA: ${{ github.sha }}
+        run: echo "sha=${INPUT_SHA:-${WORKFLOW_RUN_SHA:-${EVENT_SHA}}}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.commit.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      # This reusable workflow's own scripts, at exactly the commit the caller pinned
+      - name: Check out release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-tooling
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Compute the next version
+        env:
+          HEAD_SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          node .release-tooling/scripts/release/repo-version.mjs \
+            --head "${HEAD_SHA}" \
+            --repository "${GITHUB_REPOSITORY}" \
+            > "${RUNNER_TEMP}/versions.json"
+          cat "${RUNNER_TEMP}/versions.json"
+
+      - name: Sync draft releases
+        uses: ./.release-tooling/.github/actions/sync-drafts
+        with:
+          versions: ${{ runner.temp }}/versions.json
+          target: ${{ steps.commit.outputs.sha }}
+          workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          shared-project-id: ${{ vars.GCP_SHARED_PROJECT_ID }}
+          service-account: ${{ vars.GCP_RELEASE_BOT_SERVICE_ACCOUNT }}
+          private-key-secret: ${{ vars.SECRET_RELEASE_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}

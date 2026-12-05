@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { dependencyRoots } from './next-version.mjs';
 import {
   bumpVersion,
-  dependencyRoots,
   parseCommit,
   pickLatestTag,
   renderNotes,
   requiredBump,
-} from './next-version.mjs';
+} from './versioning.mjs';
 import { planDraft } from './sync-drafts.mjs';
 
 const commit = (subject, body = '', sha = 'a'.repeat(40)) =>
@@ -35,7 +35,7 @@ describe('pickLatestTag', () => {
     assert.equal(pickLatestTag('app@', ['app@1.0.0-beta.1', 'app@next']), null);
   });
 
-  it('reads plain version tags of a single-version repository', () => {
+  it('reads the v tags of a repository versioned as a whole', () => {
     assert.equal(pickLatestTag('v', ['v3.0.0', 'v3.1.0', 'app@9.0.0', 'v4.0.0-rc.1']).tag, 'v3.1.0');
   });
 });
@@ -180,7 +180,7 @@ describe('planDraft', () => {
     assert.deepEqual(plan.remove.map(({ id }) => id), [1]);
   });
 
-  it('keeps a single-version draft by its tag prefix', () => {
+  it('matches drafts of a repository versioned as a whole by their v prefix', () => {
     const plan = planDraft({ app: 'owner/repo', tagPrefix: 'v', version: '3.2.0', tag: 'v3.2.0' }, [
       release(1, 'v3.1.1', true),
       release(2, 'v3.1.0', false),
