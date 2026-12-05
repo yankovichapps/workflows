@@ -106,51 +106,13 @@ jobs:
             > "${RUNNER_TEMP}/versions.json"
           cat "${RUNNER_TEMP}/versions.json"
 
-      - name: Check the release bot variables
-        env:
-          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          GCP_SHARED_PROJECT_ID: ${{ vars.GCP_SHARED_PROJECT_ID }}
-          GCP_RELEASE_BOT_SERVICE_ACCOUNT: ${{ vars.GCP_RELEASE_BOT_SERVICE_ACCOUNT }}
-          SECRET_RELEASE_BOT_PRIVATE_KEY: ${{ vars.SECRET_RELEASE_BOT_PRIVATE_KEY }}
-          RELEASE_BOT_CLIENT_ID: ${{ vars.RELEASE_BOT_CLIENT_ID }}
-        run: |
-          MISSING=()
-          for NAME in GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SHARED_PROJECT_ID \
-            GCP_RELEASE_BOT_SERVICE_ACCOUNT SECRET_RELEASE_BOT_PRIVATE_KEY RELEASE_BOT_CLIENT_ID; do
-            [[ -n "${!NAME}" ]] || MISSING+=("${NAME}")
-          done
-          if (( ${#MISSING[@]} > 0 )); then
-            echo "::error::Missing repository variables: ${MISSING[*]} (set by the repository's infra repo)"
-            exit 1
-          fi
-
-      - name: Authenticate to Google Cloud as the release bot
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_RELEASE_BOT_SERVICE_ACCOUNT }}
-
-      - name: Read the release bot key
-        id: key
-        uses: google-github-actions/get-secretmanager-secrets@bc9c54b29fdffb8a47776820a7d26e77b379d262 # v3.0.0
-        with:
-          secrets: |-
-            private-key:${{ vars.GCP_SHARED_PROJECT_ID }}/${{ vars.SECRET_RELEASE_BOT_PRIVATE_KEY }}
-
-      # Limited to the calling repository; revoked when the job ends
-      - name: Mint a release bot token
-        id: bot
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
-          private-key: ${{ steps.key.outputs.private-key }}
-          permission-contents: write
-
       - name: Sync draft releases
-        env:
-          GITHUB_TOKEN: ${{ steps.bot.outputs.token }}
-          HEAD_SHA: ${{ steps.commit.outputs.sha }}
-        run: |
-          node .release-tooling/scripts/release/sync-drafts.mjs \
-            --versions "${RUNNER_TEMP}/versions.json" \
-            --target "${HEAD_SHA}"
+        uses: ./.release-tooling/.github/actions/sync-drafts
+        with:
+          versions: ${{ runner.temp }}/versions.json
+          target: ${{ steps.commit.outputs.sha }}
+          workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          shared-project-id: ${{ vars.GCP_SHARED_PROJECT_ID }}
+          service-account: ${{ vars.GCP_RELEASE_BOT_SERVICE_ACCOUNT }}
+          private-key-secret: ${{ vars.SECRET_RELEASE_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}

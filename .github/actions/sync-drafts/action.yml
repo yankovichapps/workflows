@@ -1,0 +1,78 @@
+name: Sync draft releases
+description: Writes the draft releases from a next-version result, as the release bot
+
+inputs:
+  versions:
+    description: Path to the JSON written by next-version.mjs or repo-version.mjs
+    required: true
+  target:
+    description: Commit the drafts target
+    required: true
+  workload-identity-provider:
+    description: GCP_WORKLOAD_IDENTITY_PROVIDER
+    required: true
+  shared-project-id:
+    description: GCP_SHARED_PROJECT_ID
+    required: true
+  service-account:
+    description: GCP_RELEASE_BOT_SERVICE_ACCOUNT
+    required: true
+  private-key-secret:
+    description: SECRET_RELEASE_BOT_PRIVATE_KEY
+    required: true
+  client-id:
+    description: RELEASE_BOT_CLIENT_ID
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check the release bot variables
+      shell: bash
+      env:
+        GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ inputs.workload-identity-provider }}
+        GCP_SHARED_PROJECT_ID: ${{ inputs.shared-project-id }}
+        GCP_RELEASE_BOT_SERVICE_ACCOUNT: ${{ inputs.service-account }}
+        SECRET_RELEASE_BOT_PRIVATE_KEY: ${{ inputs.private-key-secret }}
+        RELEASE_BOT_CLIENT_ID: ${{ inputs.client-id }}
+      run: |
+        MISSING=()
+        for NAME in GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SHARED_PROJECT_ID \
+          GCP_RELEASE_BOT_SERVICE_ACCOUNT SECRET_RELEASE_BOT_PRIVATE_KEY RELEASE_BOT_CLIENT_ID; do
+          [[ -n "${!NAME}" ]] || MISSING+=("${NAME}")
+        done
+        if (( ${#MISSING[@]} > 0 )); then
+          echo "::error::Missing repository variables: ${MISSING[*]} (set by the repository's infra repo)"
+          exit 1
+        fi
+
+    - name: Authenticate to Google Cloud as the release bot
+      uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      with:
+        workload_identity_provider: ${{ inputs.workload-identity-provider }}
+        service_account: ${{ inputs.service-account }}
+
+    - name: Read the release bot key
+      id: key
+      uses: google-github-actions/get-secretmanager-secrets@bc9c54b29fdffb8a47776820a7d26e77b379d262 # v3.0.0
+      with:
+        secrets: |-
+          private-key:${{ inputs.shared-project-id }}/${{ inputs.private-key-secret }}
+
+    # Limited to the calling repository; revoked when the job ends
+    - name: Mint a release bot token
+      id: bot
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ inputs.client-id }}
+        private-key: ${{ steps.key.outputs.private-key }}
+        permission-contents: write
+
+    - name: Sync draft releases
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ steps.bot.outputs.token }}
+        VERSIONS: ${{ inputs.versions }}
+        TARGET: ${{ inputs.target }}
+        SCRIPTS: ${{ github.action_path }}/../../../scripts/release
+      run: node "${SCRIPTS}/sync-drafts.mjs" --versions "${VERSIONS}" --target "${TARGET}"
