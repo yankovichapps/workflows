@@ -78,18 +78,7 @@ jobs:
           PAYLOAD_TAG: ${{ github.event.client_payload.tag }}
           PAYLOAD_BUILD_NUMBER: ${{ github.event.client_payload.build_number }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
-        run: |
-          TAG="${INPUT_TAG:-${PAYLOAD_TAG:-${EVENT_TAG}}}"
-          BUILD_NUMBER="${INPUT_BUILD_NUMBER:-${PAYLOAD_BUILD_NUMBER}}"
-          if [[ -n "${BUILD_NUMBER}" && ! "${BUILD_NUMBER}" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::Invalid build number: ${BUILD_NUMBER}"
-            exit 1
-          fi
-          node .release-tooling/scripts/release/release-tag.mjs "${TAG}" >> "${GITHUB_OUTPUT}"
-          {
-            echo "tag=${TAG}"
-            echo "build-number=${BUILD_NUMBER}"
-          } >> "${GITHUB_OUTPUT}"
+        run: .release-tooling/.github/scripts/parse-submit-tag.sh
 
       # Read from the release itself, not the event: by the time Xcode Cloud
       # dispatches, the checkbox may have changed
@@ -98,17 +87,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
-        run: |
-          if ! PRERELEASE="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isPrerelease --jq .isPrerelease)"; then
-            echo "::error::No published release for ${TAG}"
-            exit 1
-          fi
-          if [[ "${PRERELEASE}" == "true" ]]; then
-            echo "${TAG} is a pre-release: the build stays in TestFlight, the store texts go into the App Store version." | tee -a "${GITHUB_STEP_SUMMARY}"
-            echo "submit=false" >> "${GITHUB_OUTPUT}"
-          else
-            echo "submit=true" >> "${GITHUB_OUTPUT}"
-          fi
+        run: .release-tooling/.github/scripts/read-prerelease-flag.sh
 
   submit:
     name: ${{ needs.resolve.outputs.submit == 'true' && format('Submit {0} for review', needs.resolve.outputs.tag) || format('Store texts of {0} (pre-release)', needs.resolve.outputs.tag) }}
@@ -145,14 +124,10 @@ jobs:
       # The tag names the Nx project, whose folder may differ (pawpower-mobile in apps/mobile)
       - name: Locate ${{ needs.resolve.outputs.app }}
         id: app
-        run: |
-          ROOT="$(node .release-tooling/scripts/release/app-root.mjs "${APP}")"
-          ROOT="${ROOT#root=}"
-          if [[ ! -d "${ROOT}/ios" ]]; then
-            echo "::error::${ROOT}/ios not found: ${APP} is not an iOS app"
-            exit 1
-          fi
-          echo "root=${ROOT}" >> "${GITHUB_OUTPUT}"
+        env:
+          PLATFORM: ios
+          PLATFORM_NAME: iOS
+        run: .release-tooling/.github/scripts/locate-app.sh
 
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
@@ -176,31 +151,7 @@ jobs:
           APP_IDENTIFIER: ${{ vars.IOS_BUNDLE_ID }}
           GCP_PROJECT: ${{ vars.GCP_PROJECT_ID }}
           API_KEY_SECRET_ID: ${{ vars.SECRET_APP_STORE_CONNECT_API_KEY }}
-        run: |
-          API_KEY_JSON="$(gcloud secrets versions access latest --secret="${API_KEY_SECRET_ID}" --project="${GCP_PROJECT}")"
-          API_KEY_CONTENT="$(jq -er .key <<< "${API_KEY_JSON}")"
-          if [[ "${API_KEY_CONTENT}" == *$'\n'* ]]; then
-            echo "::error::'key' in ${API_KEY_SECRET_ID} must be the .p8 file as single-line base64"
-            exit 1
-          fi
-          echo "::add-mask::${API_KEY_CONTENT}"
-
-          APP_STORE_CONNECT_API_KEY_ID="$(jq -er .keyId <<< "${API_KEY_JSON}")"
-          APP_STORE_CONNECT_API_KEY_ISSUER_ID="$(jq -er .issuerId <<< "${API_KEY_JSON}")"
-          export APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_API_KEY_ISSUER_ID
-          export APP_STORE_CONNECT_API_KEY_KEY="${API_KEY_CONTENT}"
-          unset API_KEY_JSON
-
-          if [[ "${SUBMIT}" != "true" ]]; then
-            bundle exec fastlane ios upload_texts "version:${VERSION}"
-            exit 0
-          fi
-
-          ARGS=("version:${VERSION}")
-          if [[ -n "${BUILD_NUMBER}" ]]; then
-            ARGS+=("build_number:${BUILD_NUMBER}")
-          fi
-          bundle exec fastlane ios submit "${ARGS[@]}"
+        run: '"${GITHUB_WORKSPACE}/.release-tooling/.github/scripts/submit-ios-release.sh"'
 
       - name: Summary
         if: always()

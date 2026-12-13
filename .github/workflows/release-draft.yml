@@ -94,17 +94,7 @@ jobs:
           APP_TAG: ${{ inputs.app-tag }}
           HEAD_SHA: ${{ steps.commit.outputs.sha }}
           NX_DAEMON: 'false'
-        run: |
-          APPS="$(pnpm exec nx show projects --projects "tag:${APP_TAG}" --json)"
-          echo "Apps: ${APPS}"
-          pnpm exec nx graph --file="${RUNNER_TEMP}/graph.json"
-          node .release-tooling/scripts/release/next-version.mjs \
-            --apps "${APPS}" \
-            --graph "${RUNNER_TEMP}/graph.json" \
-            --head "${HEAD_SHA}" \
-            --repository "${GITHUB_REPOSITORY}" \
-            > "${RUNNER_TEMP}/versions.json"
-          cat "${RUNNER_TEMP}/versions.json"
+        run: .release-tooling/.github/scripts/compute-next-versions.sh
 
       - name: Sync draft releases
         uses: ./.release-tooling/.github/actions/sync-drafts
