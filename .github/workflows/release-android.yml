@@ -89,18 +89,7 @@ jobs:
         env:
           INPUT_TRACK: ${{ inputs.track }}
           PRERELEASE: ${{ github.event.release.prerelease }}
-        run: |
-          if [[ -n "${INPUT_TRACK}" ]]; then
-            TRACK="${INPUT_TRACK}"
-          elif [[ "${PRERELEASE}" == "true" ]]; then
-            TRACK=internal
-          elif [[ "${PRERELEASE}" == "false" ]]; then
-            TRACK=production
-          else
-            echo "::error::No track input and no release event to derive it from"
-            exit 1
-          fi
-          echo "track=${TRACK}" >> "${GITHUB_OUTPUT}"
+        run: .release-tooling/.github/scripts/choose-track.sh
 
   # `released` fires both for a direct production release and for unticking
   # "pre-release" later, so Play itself tells which one it is.
@@ -150,13 +139,7 @@ jobs:
         env:
           ACTION: ${{ steps.promote.outputs.action }}
           TAG: ${{ needs.resolve.outputs.tag }}
-        run: |
-          case "${ACTION}" in
-            promote) MESSAGE="Promoted the tested internal release of ${TAG} to production." ;;
-            done) MESSAGE="Production already has ${TAG}, nothing to do." ;;
-            *) MESSAGE="No internal release of ${TAG}: building it for production." ;;
-          esac
-          echo "### Android ${TAG}: ${MESSAGE}" >> "${GITHUB_STEP_SUMMARY}"
+        run: .release-tooling/.github/scripts/write-promotion-summary.sh
 
   # A promotion does not rebuild, so the listing texts of the tag are uploaded
   # here; also when production already had the release, to undo console edits
@@ -192,14 +175,10 @@ jobs:
       # The tag names the Nx project, whose folder may differ (pawpower-mobile in apps/mobile)
       - name: Locate ${{ needs.resolve.outputs.app }}
         id: app
-        run: |
-          ROOT="$(node .release-tooling/scripts/release/app-root.mjs "${APP}")"
-          ROOT="${ROOT#root=}"
-          if [[ ! -d "${ROOT}/android" ]]; then
-            echo "::error::${ROOT}/android not found: ${APP} is not an Android app"
-            exit 1
-          fi
-          echo "root=${ROOT}" >> "${GITHUB_OUTPUT}"
+        env:
+          PLATFORM: android
+          PLATFORM_NAME: Android
+        run: .release-tooling/.github/scripts/locate-app.sh
 
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
@@ -270,14 +249,10 @@ jobs:
       # The tag names the Nx project, whose folder may differ (pawpower-mobile in apps/mobile)
       - name: Locate ${{ needs.resolve.outputs.app }}
         id: app
-        run: |
-          ROOT="$(node .release-tooling/scripts/release/app-root.mjs "${APP}")"
-          ROOT="${ROOT#root=}"
-          if [[ ! -d "${ROOT}/android" ]]; then
-            echo "::error::${ROOT}/android not found: ${APP} is not an Android app"
-            exit 1
-          fi
-          echo "root=${ROOT}" >> "${GITHUB_OUTPUT}"
+        env:
+          PLATFORM: android
+          PLATFORM_NAME: Android
+        run: .release-tooling/.github/scripts/locate-app.sh
 
       # Hosted runners have ~14 GB free; a React Native release build needs more
       # (the final native link crashes with "Bus error" when the disk fills up).
@@ -300,12 +275,7 @@ jobs:
       - name: Prepare (release-prepare)
         env:
           NX_DAEMON: 'false'
-        run: |
-          if pnpm exec nx show project "${APP}" --json | jq -e '.targets["release-prepare"]' > /dev/null; then
-            pnpm exec nx run "${APP}:release-prepare" --platform=android
-          else
-            echo "${APP} has no release-prepare target, nothing to prepare"
-          fi
+        run: .release-tooling/.github/scripts/run-release-prepare.sh
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -355,36 +325,11 @@ jobs:
           # supply names the track release after version_name, so a later
           # promotion finds it by the version
           SUPPLY_VERSION_NAME: ${{ needs.resolve.outputs.version }}
-        run: |
-          KEYSTORE_JSON="$(gcloud secrets versions access latest --secret="${KEYSTORE_SECRET_ID}" --project="${GCP_PROJECT}")"
-          STORE_PASSWORD="$(jq -er .storePassword <<< "${KEYSTORE_JSON}")"
-          KEY_ALIAS="$(jq -er .keyAlias <<< "${KEYSTORE_JSON}")"
-          KEY_PASSWORD="$(jq -er .keyPassword <<< "${KEYSTORE_JSON}")"
-          echo "::add-mask::${STORE_PASSWORD}"
-          echo "::add-mask::${KEY_PASSWORD}"
-
-          KEYSTORE_PATH="${RUNNER_TEMP}/upload.keystore"
-          jq -er .keystore <<< "${KEYSTORE_JSON}" | base64 --decode > "${KEYSTORE_PATH}"
-          chmod 600 "${KEYSTORE_PATH}"
-          unset KEYSTORE_JSON
-
-          export ORG_GRADLE_PROJECT_ANDROID_UPLOAD_STORE_FILE="${KEYSTORE_PATH}"
-          export ORG_GRADLE_PROJECT_ANDROID_UPLOAD_STORE_PASSWORD="${STORE_PASSWORD}"
-          export ORG_GRADLE_PROJECT_ANDROID_UPLOAD_KEY_ALIAS="${KEY_ALIAS}"
-          export ORG_GRADLE_PROJECT_ANDROID_UPLOAD_KEY_PASSWORD="${KEY_PASSWORD}"
-
-          bundle exec fastlane android upload track:"${TRACK}"
+        run: '"${GITHUB_WORKSPACE}/.release-tooling/.github/scripts/upload-android-release.sh"'
 
       - name: Summary
         if: always()
         env:
           VERSION_CODE: ${{ steps.version-code.outputs.version-code }}
           OUTCOME: ${{ job.status }}
-        run: |
-          {
-            echo "### Android ${APP} ${VERSION}"
-            echo ""
-            echo "| Track | versionName | versionCode | Result |"
-            echo "| --- | --- | --- | --- |"
-            echo "| ${TRACK} | ${VERSION} | ${VERSION_CODE:-n/a} | ${OUTCOME} |"
-          } >> "${GITHUB_STEP_SUMMARY}"
+        run: .release-tooling/.github/scripts/write-android-summary.sh

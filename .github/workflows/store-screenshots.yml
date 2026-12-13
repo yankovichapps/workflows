@@ -66,38 +66,14 @@ jobs:
           path: .release-tooling
           persist-credentials: false
 
+      # The app is the Nx project name; its folder may differ (pawpower-mobile in apps/mobile)
       - name: Resolve platforms and version
         id: resolve
         env:
           APP: ${{ inputs.app }}
           PLATFORMS: ${{ inputs.platforms }}
           IOS_VERSION: ${{ inputs.ios-version }}
-        run: |
-          # The app is the Nx project name; its folder may differ (pawpower-mobile in apps/mobile)
-          ROOT="$(node .release-tooling/scripts/release/app-root.mjs "${APP}")" || { echo "::error::Unknown app: ${APP}"; exit 1; }
-          ROOT="${ROOT#root=}"
-          case "${PLATFORMS}" in
-            both) IOS=true; ANDROID=true ;;
-            ios) IOS=true; ANDROID=false ;;
-            android) IOS=false; ANDROID=true ;;
-            *) echo "::error::platforms must be ios, android or both, not ${PLATFORMS}"; exit 1 ;;
-          esac
-
-          if [[ "${IOS}" == "true" ]]; then
-            if [[ -z "${IOS_VERSION}" ]]; then
-              TAG="$(git tag --list "${APP}@*" --sort=-v:refname | head -n 1)"
-              [[ -n "${TAG}" ]] || { echo "::error::No ${APP}@<version> tag: set ios-version"; exit 1; }
-              IOS_VERSION="${TAG#"${APP}"@}"
-            fi
-            [[ "${IOS_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid ios-version: ${IOS_VERSION}"; exit 1; }
-          fi
-
-          {
-            echo "ios=${IOS}"
-            echo "android=${ANDROID}"
-            echo "ios-version=${IOS_VERSION}"
-            echo "root=${ROOT}"
-          } >> "${GITHUB_OUTPUT}"
+        run: .release-tooling/.github/scripts/resolve-screenshot-targets.sh
 
   ios:
     name: App Store (${{ inputs.app }} ${{ needs.resolve.outputs.ios-version }})
@@ -114,6 +90,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+
+      - name: Check out release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-tooling
           persist-credentials: false
 
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
@@ -139,22 +123,7 @@ jobs:
           DELIVER_APP_VERSION: ${{ needs.resolve.outputs.ios-version }}
           GCP_PROJECT: ${{ vars.GCP_PROJECT_ID }}
           API_KEY_SECRET_ID: ${{ vars.SECRET_APP_STORE_CONNECT_API_KEY }}
-        run: |
-          API_KEY_JSON="$(gcloud secrets versions access latest --secret="${API_KEY_SECRET_ID}" --project="${GCP_PROJECT}")"
-          API_KEY_CONTENT="$(jq -er .key <<< "${API_KEY_JSON}")"
-          if [[ "${API_KEY_CONTENT}" == *$'\n'* ]]; then
-            echo "::error::'key' in ${API_KEY_SECRET_ID} must be the .p8 file as single-line base64"
-            exit 1
-          fi
-          echo "::add-mask::${API_KEY_CONTENT}"
-
-          APP_STORE_CONNECT_API_KEY_ID="$(jq -er .keyId <<< "${API_KEY_JSON}")"
-          APP_STORE_CONNECT_API_KEY_ISSUER_ID="$(jq -er .issuerId <<< "${API_KEY_JSON}")"
-          export APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_API_KEY_ISSUER_ID
-          export APP_STORE_CONNECT_API_KEY_KEY="${API_KEY_CONTENT}"
-          unset API_KEY_JSON
-
-          bundle exec fastlane ios upload_screenshots
+        run: '"${GITHUB_WORKSPACE}/.release-tooling/.github/scripts/run-fastlane-ios.sh" upload_screenshots'
 
   android:
     name: Google Play (${{ inputs.app }})
