@@ -332,4 +332,11 @@ jobs:
         env:
           VERSION_CODE: ${{ steps.version-code.outputs.version-code }}
           OUTCOME: ${{ job.status }}
-        run: .release-tooling/.github/scripts/write-android-summary.sh
+        run: |
+          {
+            echo "### Android ${APP} ${VERSION}"
+            echo ""
+            echo "| Track | versionName | versionCode | Result |"
+            echo "| --- | --- | --- | --- |"
+            echo "| ${TRACK} | ${VERSION} | ${VERSION_CODE:-n/a} | ${OUTCOME} |"
+          } >> "${GITHUB_STEP_SUMMARY}"
