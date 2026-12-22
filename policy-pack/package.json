@@ -9,8 +9,8 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@pulumi/policy": "1.21.0",
-    "@pulumi/pulumi": "3.279.0",
+    "@pulumi/policy": "1.22.0",
+    "@pulumi/pulumi": "3.281.0",
     "yaml": "2.9.1"
   }
 }
