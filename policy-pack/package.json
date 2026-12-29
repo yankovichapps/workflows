@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@pulumi/policy": "1.22.0",
-    "@pulumi/pulumi": "3.281.0",
+    "@pulumi/pulumi": "3.283.0",
     "yaml": "2.9.1"
   }
 }
